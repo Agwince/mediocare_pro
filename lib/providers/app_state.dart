@@ -14,6 +14,8 @@ class AppState extends ChangeNotifier {
   List<PharmacyTransaction> transactions = [];
   List<LogisticsDispatch> logistics = [];
   List<PayrollRecord> payrollRecords = [];
+  List<B2bDebtor> debtors = [];
+  List<PurchaseOrder> purchaseOrders = [];
 
   // POS State
   Map<String, int> posCart = {}; // itemId -> quantity
@@ -31,6 +33,8 @@ class AppState extends ChangeNotifier {
     transactions = List.from(_supabaseService.mockTransactions);
     logistics = List.from(_supabaseService.mockLogistics);
     payrollRecords = List.from(_supabaseService.mockPayrollRecords);
+    debtors = List.from(_supabaseService.mockDebtors);
+    purchaseOrders = List.from(_supabaseService.mockPurchaseOrders);
     recalculatePayroll();
   }
 
@@ -38,13 +42,11 @@ class AppState extends ChangeNotifier {
     for (var user in users) {
       if (user.role == 'ceo') continue;
 
-      // 1. Calculate Commissions from Transactions
       double userSales = transactions
           .where((t) => t.cashierId == user.userId && (t.status == 'COMPLETED' || t.status == 'SETTLED'))
           .fold(0.0, (sum, t) => sum + t.amount);
       double commissions = userSales * user.commissionRate;
 
-      // 2. Calculate Variance Deductions for Storekeepers / Staff assigned to Flagged Dispatches
       double deductions = 0.0;
       if (user.role == 'storekeeper') {
         for (var dispatch in logistics) {
@@ -56,7 +58,6 @@ class AppState extends ChangeNotifier {
         }
       }
 
-      // 3. Update or Create Payroll Record
       int index = payrollRecords.indexWhere((p) => p.userId == user.userId);
       double net = user.baseSalary + commissions - deductions;
 
@@ -80,6 +81,53 @@ class AppState extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  // --- ENTERPRISE BATCH & EXPIRY RISK METRICS ---
+
+  List<InventoryItem> get expiringSoonItems {
+    return inventory.where((item) => item.isExpiringSoon).toList();
+  }
+
+  double get expiringStockMonetizedValue {
+    double totalRisk = 0.0;
+    for (var item in expiringSoonItems) {
+      totalRisk += (item.totalStock * item.unitPrice);
+    }
+    return totalRisk;
+  }
+
+  // --- AUTO-PROCUREMENT & LOW STOCK METRICS ---
+
+  List<InventoryItem> get lowStockItems {
+    return inventory.where((item) => item.totalStock < 1500).toList();
+  }
+
+  void generatePurchaseOrder({
+    required String itemId,
+    required String supplierName,
+    required int suggestedQty,
+  }) {
+    final newPo = PurchaseOrder(
+      poId: 'po_${DateTime.now().millisecondsSinceEpoch}',
+      supplierName: supplierName,
+      itemId: itemId,
+      suggestedQty: suggestedQty,
+      status: 'approved',
+    );
+
+    purchaseOrders.insert(0, newPo);
+    notifyListeners();
+  }
+
+  // --- B2B CREDIT LEDGER & AFRICA'S TALKING SMS METRICS ---
+
+  double get totalDebtorOwedAmount {
+    return debtors.fold(0.0, (sum, d) => sum + d.totalOwed);
+  }
+
+  int get overdueDebtorCount {
+    return debtors.where((d) => d.isOverdue).length;
   }
 
   // Auth: Login by PIN
@@ -112,8 +160,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- CEO METRICS & CALCULATIONS ---
-
+  // CEO METRICS
   double get totalDailyRevenue {
     return transactions
         .where((t) => t.status == 'COMPLETED' || t.status == 'SETTLED')
@@ -171,8 +218,7 @@ class AppState extends ChangeNotifier {
     return board;
   }
 
-  // --- HR & PAYROLL METRICS ---
-
+  // HR METRICS
   double get totalMonthlyPayrollPayable {
     return payrollRecords.fold(0.0, (sum, p) => sum + p.netPay);
   }
@@ -181,7 +227,6 @@ class AppState extends ChangeNotifier {
     return payrollRecords.where((p) => p.status == 'pending').length;
   }
 
-  // M-Pesa B2C Bulk Disbursement
   Future<void> disbursePayrollMpesaB2C() async {
     for (var record in payrollRecords) {
       record.status = 'paid';
@@ -189,8 +234,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- POS CART & WHOLESALE TIER CALCULATIONS ---
-
+  // POS & DISCOUNTS
   void addToCart(String itemId) {
     posCart[itemId] = (posCart[itemId] ?? 0) + 1;
     notifyListeners();
@@ -262,8 +306,7 @@ class AppState extends ChangeNotifier {
     return newTx;
   }
 
-  // --- STOREKEEPER RECEIVING WORKFLOW ---
-
+  // STOREKEEPER
   void verifyDelivery({
     required String dispatchId,
     required int receivedQty,

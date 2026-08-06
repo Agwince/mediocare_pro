@@ -16,7 +16,7 @@ class CEODashboard extends StatefulWidget {
 }
 
 class _CEODashboardState extends State<CEODashboard> {
-  int _activeTab = 0; // 0: Overview, 1: HR & Payroll Panel
+  int _activeTab = 0; // 0: Overview, 1: HR & Payroll, 2: B2B Credit Ledger, 3: Auto-Procurement
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +50,7 @@ class _CEODashboardState extends State<CEODashboard> {
                 border: Border.all(color: AppTheme.primary.withValues(alpha: 0.5)),
               ),
               child: Text(
-                'CEO EXECUTIVE PANEL',
+                'ENTERPRISE ERP COMMAND CENTER',
                 style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.primaryLight),
               ),
             ),
@@ -87,28 +87,47 @@ class _CEODashboardState extends State<CEODashboard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Top Tab Navigation Bar (Overview vs HR & Payroll Panel)
-            Row(
-              children: [
-                _buildTabButton(
-                  index: 0,
-                  label: 'EXECUTIVE OVERVIEW',
-                  icon: Icons.dashboard_customize_outlined,
-                ),
-                const SizedBox(width: 12),
-                _buildTabButton(
-                  index: 1,
-                  label: 'HR & PAYROLL (SAGE REPLACEMENT)',
-                  icon: Icons.payments_outlined,
-                  badge: appState.pendingPayrollCount > 0 ? '${appState.pendingPayrollCount} PENDING' : null,
-                ),
-              ],
+            // Top Enterprise Tab Navigation Bar
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _buildTabButton(0, 'OVERVIEW', Icons.dashboard_customize_outlined),
+                  const SizedBox(width: 10),
+                  _buildTabButton(
+                    1,
+                    'HR & PAYROLL',
+                    Icons.payments_outlined,
+                    badge: appState.pendingPayrollCount > 0 ? '${appState.pendingPayrollCount}' : null,
+                  ),
+                  const SizedBox(width: 10),
+                  _buildTabButton(
+                    2,
+                    'B2B CREDIT LEDGER',
+                    Icons.account_balance_outlined,
+                    badge: appState.overdueDebtorCount > 0 ? '${appState.overdueDebtorCount} OVERDUE' : null,
+                  ),
+                  const SizedBox(width: 10),
+                  _buildTabButton(
+                    3,
+                    'AUTO-PROCUREMENT',
+                    Icons.local_hospital_outlined,
+                    badge: appState.lowStockItems.isNotEmpty ? '${appState.lowStockItems.length} LOW' : null,
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 24),
 
             if (_activeTab == 0) ...[
               // EXECUTIVE OVERVIEW TAB
               _buildExecutiveKpiHeader(appState, currencyFormat),
+              const SizedBox(height: 24),
+
+              // Expiring Stock Risk Alert Card (Amber/Orange Warning)
+              if (appState.expiringSoonItems.isNotEmpty)
+                _buildExpiringStockRiskAlertCard(context, appState, currencyFormat),
+
               const SizedBox(height: 24),
 
               if (appState.monetizedVarianceTotal > 0)
@@ -147,9 +166,15 @@ class _CEODashboardState extends State<CEODashboard> {
 
               const SizedBox(height: 28),
               _buildLiveTransactionsTable(appState, currencyFormat),
-            ] else ...[
-              // HR & PAYROLL PANEL TAB (SAGE REPLACEMENT)
+            ] else if (_activeTab == 1) ...[
+              // HR & PAYROLL TAB
               _buildHrPayrollPanel(context, appState, currencyFormat),
+            ] else if (_activeTab == 2) ...[
+              // B2B CREDIT LEDGER TAB
+              _buildB2bCreditLedgerPanel(context, appState, currencyFormat),
+            ] else if (_activeTab == 3) ...[
+              // AUTO-PROCUREMENT TAB
+              _buildAutoProcurementPanel(context, appState, currencyFormat),
             ],
           ],
         ),
@@ -157,13 +182,13 @@ class _CEODashboardState extends State<CEODashboard> {
     );
   }
 
-  Widget _buildTabButton({required int index, required String label, required IconData icon, String? badge}) {
+  Widget _buildTabButton(int index, String label, IconData icon, {String? badge}) {
     bool isSelected = _activeTab == index;
     return InkWell(
       onTap: () => setState(() => _activeTab = index),
       borderRadius: BorderRadius.circular(14),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         decoration: BoxDecoration(
           color: isSelected ? AppTheme.primary : AppTheme.bgCard,
           borderRadius: BorderRadius.circular(14),
@@ -173,6 +198,7 @@ class _CEODashboardState extends State<CEODashboard> {
           ),
         ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Icon(icon, size: 18, color: isSelected ? Colors.black : AppTheme.textMuted),
             const SizedBox(width: 8),
@@ -187,7 +213,7 @@ class _CEODashboardState extends State<CEODashboard> {
             if (badge != null) ...[
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: isSelected ? Colors.black : AppTheme.warningOrange,
                   borderRadius: BorderRadius.circular(10),
@@ -208,12 +234,456 @@ class _CEODashboardState extends State<CEODashboard> {
     );
   }
 
+  // AMBER WARNING CARD: Expiring Stock Risk Alert Card
+  Widget _buildExpiringStockRiskAlertCard(BuildContext context, AppState appState, NumberFormat format) {
+    final items = appState.expiringSoonItems;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: const Color(0xFF3D250A), // Dark Amber Slate
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.warningOrange, width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.warningOrange.withValues(alpha: 0.2),
+            blurRadius: 16,
+            spreadRadius: 2,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppTheme.warningOrange.withValues(alpha: 0.2),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.av_timer_rounded, color: AppTheme.warningOrange, size: 28),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'EXPIRING STOCK RISK ALERT (FEFO AUDIT <60 DAYS)',
+                      style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.warningOrange),
+                    ),
+                    Text(
+                      'Monetized risk of pharmaceutical inventory approaching expiry date.',
+                      style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textMain),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppTheme.warningOrange,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  'AT RISK: ${format.format(appState.expiringStockMonetizedValue)}',
+                  style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Divider(color: Color(0xFF78350F)),
+          const SizedBox(height: 10),
+          Column(
+            children: items.map((item) {
+              double riskVal = item.totalStock * item.unitPrice;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.warningOrange.withValues(alpha: 0.4)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.medical_information_outlined, color: AppTheme.warningOrange, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.name,
+                            style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
+                          ),
+                          Text(
+                            'Batch: ${item.batchNumber} | Stock: ${item.totalStock} units | Expires in: ${item.daysUntilExpiry} days',
+                            style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      format.format(riskVal),
+                      style: GoogleFonts.outfit(fontWeight: FontWeight.bold, color: AppTheme.warningOrange, fontSize: 15),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    ).animate().fadeIn(duration: 400.ms);
+  }
+
+  // B2B CREDIT LEDGER PANEL
+  Widget _buildB2bCreditLedgerPanel(BuildContext context, AppState appState, NumberFormat format) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppTheme.bgCard,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFF334155)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'B2B CLINIC CREDIT LEDGER & DEBT RECOVERY',
+                        style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textMain),
+                      ),
+                      Text(
+                        'Track credit extension to healthcare facilities & trigger automated Africa\'s Talking SMS debt collection.',
+                        style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textMuted),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.bgSurface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.accentCyan.withValues(alpha: 0.4)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text('TOTAL DEBTOR OWED', style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.textMuted)),
+                        Text(format.format(appState.totalDebtorOwedAmount), style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.accentCyan)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              const Divider(color: Color(0xFF334155)),
+              const SizedBox(height: 16),
+
+              // Debtors Datatable
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowColor: WidgetStateProperty.all(AppTheme.bgSurface),
+                  columns: const [
+                    DataColumn(label: Text('Clinic Account')),
+                    DataColumn(label: Text('Phone Number')),
+                    DataColumn(label: Text('Total Owed')),
+                    DataColumn(label: Text('Credit Due Date')),
+                    DataColumn(label: Text('Account Status')),
+                    DataColumn(label: Text('Debt Collection Action')),
+                  ],
+                  rows: appState.debtors.map((debtor) {
+                    bool isOverdue = debtor.isOverdue;
+                    final dateFormat = DateFormat('MMM dd, yyyy');
+
+                    return DataRow(
+                      cells: [
+                        DataCell(
+                          Row(
+                            children: [
+                              const Icon(Icons.local_hospital_outlined, color: AppTheme.primary, size: 20),
+                              const SizedBox(width: 8),
+                              Text(debtor.clinicName, style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13)),
+                            ],
+                          ),
+                        ),
+                        DataCell(Text(debtor.phoneNumber, style: GoogleFonts.inter(fontSize: 12))),
+                        DataCell(Text(format.format(debtor.totalOwed), style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 15, color: isOverdue ? AppTheme.alertRed : AppTheme.textMain))),
+                        DataCell(Text(dateFormat.format(debtor.dueDate), style: GoogleFonts.inter(fontSize: 12))),
+                        DataCell(
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: isOverdue ? AppTheme.alertRed.withValues(alpha: 0.2) : AppTheme.primary.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              isOverdue ? 'OVERDUE' : 'ACTIVE',
+                              style: GoogleFonts.inter(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: isOverdue ? AppTheme.alertRed : AppTheme.primaryLight,
+                              ),
+                            ),
+                          ),
+                        ),
+                        DataCell(
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: isOverdue ? AppTheme.warningOrange : AppTheme.bgSurface,
+                              foregroundColor: isOverdue ? Colors.black : AppTheme.textMain,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            ),
+                            onPressed: () => _showAfricasTalkingSmsModal(context, debtor, format),
+                            icon: const Icon(Icons.sms_outlined, size: 16),
+                            label: Text(
+                              'TRIGGER SMS REMINDER',
+                              style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ).animate().fadeIn(duration: 400.ms);
+  }
+
+  // AUTO-PROCUREMENT PANEL MODULE
+  Widget _buildAutoProcurementPanel(BuildContext context, AppState appState, NumberFormat format) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppTheme.bgCard,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFF334155)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'AUTOMATED PHARMACEUTICAL PROCUREMENT PANEL',
+                        style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textMain),
+                      ),
+                      Text(
+                        'Low-stock auto-detection (<1,500 units) with 1-click supplier Purchase Order generation.',
+                        style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textMuted),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accentCyan.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${appState.lowStockItems.length} LOW STOCK ITEMS DETECTED',
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.accentCyan),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              const Divider(color: Color(0xFF334155)),
+              const SizedBox(height: 16),
+
+              // Low Stock Items Table with 1-Click PO Generator
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 380,
+                  childAspectRatio: 1.5,
+                  crossAxisSpacing: 16,
+                  mainAxisSpacing: 16,
+                ),
+                itemCount: appState.lowStockItems.length,
+                itemBuilder: (context, index) {
+                  final item = appState.lowStockItems[index];
+                  bool isPoExisting = appState.purchaseOrders.any((po) => po.itemId == item.itemId);
+
+                  return Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppTheme.bgSurface.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppTheme.accentCyan.withValues(alpha: 0.3)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: AppTheme.accentCyan.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(Icons.add_shopping_cart_outlined, color: AppTheme.accentCyan, size: 22),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                item.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Current Stock: ${item.totalStock} units', style: GoogleFonts.inter(fontSize: 12, color: AppTheme.warningOrange, fontWeight: FontWeight.bold)),
+                            Text('Suggested PO: 2,000 units', style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textMuted)),
+                          ],
+                        ),
+                        const Spacer(),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: isPoExisting ? AppTheme.bgSurface : AppTheme.primary,
+                              foregroundColor: isPoExisting ? AppTheme.primaryLight : Colors.black,
+                            ),
+                            onPressed: isPoExisting
+                                ? null
+                                : () {
+                                    appState.generatePurchaseOrder(
+                                      itemId: item.itemId,
+                                      supplierName: 'Wholesale Pharma Supplier Ltd',
+                                      suggestedQty: 2000,
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        backgroundColor: AppTheme.primary,
+                                        content: Text('PO generated & sent to supplier for ${item.name}!', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.black)),
+                                      ),
+                                    );
+                                  },
+                            icon: Icon(isPoExisting ? Icons.check : Icons.post_add, size: 18),
+                            label: Text(
+                              isPoExisting ? 'PO GENERATED & APPROVED' : '1-CLICK GENERATE PO',
+                              style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    ).animate().fadeIn(duration: 400.ms);
+  }
+
+  // Interactive Africa's Talking SMS Debt Collection Modal
+  void _showAfricasTalkingSmsModal(BuildContext context, B2bDebtor debtor, NumberFormat format) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppTheme.bgCard,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
+            children: [
+              const Icon(Icons.sms_outlined, color: AppTheme.warningOrange),
+              const SizedBox(width: 10),
+              Text('AFRICA\'S TALKING SMS GATEWAY', style: GoogleFonts.outfit(fontSize: 17, fontWeight: FontWeight.bold)),
+            ],
+          ),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Recipient: ${debtor.clinicName}', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14)),
+                Text('Phone: ${debtor.phoneNumber}', style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textMuted)),
+                const SizedBox(height: 14),
+                Text('AFRICA\'S TALKING API SMS PAYLOAD:', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.warningOrange)),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFF334155)),
+                  ),
+                  child: Text(
+                    '"DEAR ${debtor.clinicName.toUpperCase()}, YOUR MEDIOCARE WHOLESALE CREDIT BALANCE OF ${format.format(debtor.totalOwed)} IS OVERDUE. PLEASE SETTLE VIA M-PESA PAYBILL 882910 ACC: ${debtor.clinicName.replaceAll(' ', '')}."',
+                    style: GoogleFonts.firaCode(fontSize: 11, color: AppTheme.primaryLight),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('CANCEL'),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primary, foregroundColor: Colors.black),
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    backgroundColor: AppTheme.primary,
+                    content: Text('SMS payload dispatched to ${debtor.clinicName} via Africa\'s Talking API!', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.black)),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.send, size: 16, color: Colors.black),
+              label: const Text('DISPATCH SMS NOW'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   // HR & PAYROLL PANEL MODULE
   Widget _buildHrPayrollPanel(BuildContext context, AppState appState, NumberFormat format) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // HR KPI Summary Header
         Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
@@ -239,8 +709,6 @@ class _CEODashboardState extends State<CEODashboard> {
                       ),
                     ],
                   ),
-
-                  // M-Pesa B2C Bulk Disbursement Button
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: appState.pendingPayrollCount > 0 ? AppTheme.primary : AppTheme.bgSurface,
@@ -310,7 +778,6 @@ class _CEODashboardState extends State<CEODashboard> {
 
         const SizedBox(height: 24),
 
-        // Monthly Payslips Datatable
         Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
@@ -343,8 +810,6 @@ class _CEODashboardState extends State<CEODashboard> {
                     final user = appState.users.firstWhere((u) => u.userId == record.userId, orElse: () => UserModel(userId: '', branchId: '', fullName: 'Staff Member', role: 'cashier', pinCode: ''));
                     bool isPaid = record.status == 'paid';
                     bool hasDeduction = record.varianceDeductions > 0;
-
-                    // Commission target calculations (Target = KES 5,000 commission)
                     double targetCommission = 5000.0;
                     double commProgress = (record.earnedCommissions / targetCommission).clamp(0.0, 1.0);
 

@@ -73,16 +73,6 @@ class SupabaseService {
           commissionRate: 0.0100,
           mpesaPhoneNumber: '+254733445566',
         ),
-        UserModel(
-          userId: 'u4444444-4444-4444-4444-444444444444',
-          branchId: 'b2222222-2222-2222-2222-222222222222',
-          fullName: 'Amina Hassan (Mombasa Cashier)',
-          role: 'cashier',
-          pinCode: '4444',
-          baseSalary: 60000.00,
-          commissionRate: 0.0200,
-          mpesaPhoneNumber: '+254700112233',
-        ),
       ];
 
   List<InventoryItem> get mockInventory => [
@@ -92,6 +82,9 @@ class SupabaseService {
           totalStock: 2500,
           unitPrice: 900.00,
           category: 'Antibiotics',
+          batchNumber: 'BAT-AUG-2026A',
+          manufactureDate: DateTime.now().subtract(const Duration(days: 120)),
+          expiryDate: DateTime.now().add(const Duration(days: 300)),
         ),
         InventoryItem(
           itemId: 'i2222222-2222-2222-2222-222222222222',
@@ -99,6 +92,9 @@ class SupabaseService {
           totalStock: 4800,
           unitPrice: 450.00,
           category: 'Antibiotics',
+          batchNumber: 'BAT-AMX-2026B',
+          manufactureDate: DateTime.now().subtract(const Duration(days: 90)),
+          expiryDate: DateTime.now().add(const Duration(days: 420)),
         ),
         InventoryItem(
           itemId: 'i3333333-3333-3333-3333-333333333333',
@@ -106,27 +102,39 @@ class SupabaseService {
           totalStock: 12000,
           unitPrice: 180.00,
           category: 'Analgesics',
+          batchNumber: 'BAT-PCM-2026C',
+          manufactureDate: DateTime.now().subtract(const Duration(days: 60)),
+          expiryDate: DateTime.now().add(const Duration(days: 540)),
         ),
         InventoryItem(
           itemId: 'i4444444-4444-4444-4444-444444444444',
           name: 'Ciprofloxacin 500mg (Box 100s)',
-          totalStock: 3100,
+          totalStock: 950, // Low stock & expiring soon!
           unitPrice: 620.00,
           category: 'Antibiotics',
+          batchNumber: 'BAT-CIP-2025X',
+          manufactureDate: DateTime.now().subtract(const Duration(days: 300)),
+          expiryDate: DateTime.now().add(const Duration(days: 40)), // EXPIRING IN 40 DAYS!
         ),
         InventoryItem(
           itemId: 'i5555555-5555-5555-5555-555555555555',
           name: 'Ventolin Evohaler 100mcg',
-          totalStock: 1400,
+          totalStock: 800, // Low stock!
           unitPrice: 850.00,
           category: 'Respiratory',
+          batchNumber: 'BAT-VNT-2026D',
+          manufactureDate: DateTime.now().subtract(const Duration(days: 60)),
+          expiryDate: DateTime.now().add(const Duration(days: 240)),
         ),
         InventoryItem(
           itemId: 'i6666666-6666-6666-6666-666666666666',
           name: 'Insulin Glargine 100 IU/ml Pen',
-          totalStock: 600,
+          totalStock: 450, // Low stock & expiring soon!
           unitPrice: 2400.00,
           category: 'Diabetes Care',
+          batchNumber: 'BAT-INS-2025Z',
+          manufactureDate: DateTime.now().subtract(const Duration(days: 330)),
+          expiryDate: DateTime.now().add(const Duration(days: 25)), // EXPIRING IN 25 DAYS!
         ),
       ];
 
@@ -148,15 +156,6 @@ class SupabaseService {
           mpesaReceipt: 'QFH99302Y1',
           status: 'SETTLED',
           timestamp: DateTime.now().subtract(const Duration(minutes: 45)),
-        ),
-        PharmacyTransaction(
-          transactionId: 't3333333-3333-3333-3333-333333333333',
-          branchId: 'b2222222-2222-2222-2222-222222222222',
-          cashierId: 'u4444444-4444-4444-4444-444444444444',
-          amount: 93500.00,
-          mpesaReceipt: 'QFH11482Z3',
-          status: 'COMPLETED',
-          timestamp: DateTime.now().subtract(const Duration(hours: 1)),
         ),
       ];
 
@@ -199,15 +198,49 @@ class SupabaseService {
           netPay: 11200.00,
           status: 'pending',
         ),
-        PayrollRecord(
-          payrollId: 'p3333333-3333-3333-3333-333333333333',
-          userId: 'u4444444-4444-4444-4444-444444444444',
-          monthYear: 'August 2026',
-          basePay: 60000.00,
-          earnedCommissions: 1870.00,
-          varianceDeductions: 0.00,
-          netPay: 61870.00,
-          status: 'pending',
+      ];
+
+  List<B2bDebtor> get mockDebtors => [
+        B2bDebtor(
+          debtorId: 'd1111111-1111-1111-1111-111111111111',
+          clinicName: 'St. Mary Community Hospital',
+          phoneNumber: '+254712345678',
+          totalOwed: 185000.00,
+          dueDate: DateTime.now().subtract(const Duration(days: 5)),
+          status: 'overdue',
+        ),
+        B2bDebtor(
+          debtorId: 'd2222222-2222-2222-2222-222222222222',
+          clinicName: 'Avenue Healthcare Clinic',
+          phoneNumber: '+254798765432',
+          totalOwed: 92000.00,
+          dueDate: DateTime.now().add(const Duration(days: 12)),
+          status: 'active',
+        ),
+        B2bDebtor(
+          debtorId: 'd3333333-3333-3333-3333-333333333333',
+          clinicName: 'Neema Medical Center',
+          phoneNumber: '+254722114477',
+          totalOwed: 245000.00,
+          dueDate: DateTime.now().subtract(const Duration(days: 14)),
+          status: 'overdue',
+        ),
+      ];
+
+  List<PurchaseOrder> get mockPurchaseOrders => [
+        PurchaseOrder(
+          poId: 'po111111-1111-1111-1111-111111111111',
+          supplierName: 'GSK Kenya Distributors',
+          itemId: 'i4444444-4444-4444-4444-444444444444',
+          suggestedQty: 2000,
+          status: 'approved',
+        ),
+        PurchaseOrder(
+          poId: 'po222222-2222-2222-2222-222222222222',
+          supplierName: 'Sanofi Aventis Wholesale',
+          itemId: 'i6666666-6666-6666-6666-666666666666',
+          suggestedQty: 1000,
+          status: 'draft',
         ),
       ];
 

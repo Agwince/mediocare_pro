@@ -27,7 +27,7 @@ class Branch {
       };
 }
 
-// User Model (Expanded for HR & Payroll)
+// User Model
 class UserModel {
   final String userId;
   final String branchId;
@@ -74,13 +74,16 @@ class UserModel {
       };
 }
 
-// Inventory Item Model
+// Inventory Item Model (Expanded with Batch Tracking & Expiry Dates)
 class InventoryItem {
   final String itemId;
   final String name;
   int totalStock;
   final double unitPrice;
   final String category;
+  final String batchNumber;
+  final DateTime manufactureDate;
+  final DateTime expiryDate;
 
   InventoryItem({
     required this.itemId,
@@ -88,7 +91,19 @@ class InventoryItem {
     required this.totalStock,
     required this.unitPrice,
     this.category = 'Wholesale Medicine',
+    required this.batchNumber,
+    required this.manufactureDate,
+    required this.expiryDate,
   });
+
+  bool get isExpiringSoon {
+    final daysToExpiry = expiryDate.difference(DateTime.now()).inDays;
+    return daysToExpiry <= 60;
+  }
+
+  int get daysUntilExpiry {
+    return expiryDate.difference(DateTime.now()).inDays;
+  }
 
   factory InventoryItem.fromJson(Map<String, dynamic> json) {
     return InventoryItem(
@@ -97,6 +112,13 @@ class InventoryItem {
       totalStock: json['total_stock'] ?? 0,
       unitPrice: (json['unit_price'] is num) ? (json['unit_price'] as num).toDouble() : 0.0,
       category: json['category'] ?? 'Wholesale Medicine',
+      batchNumber: json['batch_number'] ?? 'BAT-2026-001',
+      manufactureDate: json['manufacture_date'] != null
+          ? DateTime.parse(json['manufacture_date'])
+          : DateTime.now().subtract(const Duration(days: 180)),
+      expiryDate: json['expiry_date'] != null
+          ? DateTime.parse(json['expiry_date'])
+          : DateTime.now().add(const Duration(days: 365)),
     );
   }
 
@@ -106,6 +128,9 @@ class InventoryItem {
         'total_stock': totalStock,
         'unit_price': unitPrice,
         'category': category,
+        'batch_number': batchNumber,
+        'manufacture_date': manufactureDate.toIso8601String(),
+        'expiry_date': expiryDate.toIso8601String(),
       };
 }
 
@@ -114,18 +139,26 @@ class BranchStock {
   final String branchId;
   final String itemId;
   int quantity;
+  final String batchNumber;
+  final DateTime expiryDate;
 
   BranchStock({
     required this.branchId,
     required this.itemId,
     required this.quantity,
-  });
+    this.batchNumber = 'BAT-2026-001',
+    DateTime? expiryDate,
+  }) : expiryDate = expiryDate ?? DateTime.now().add(const Duration(days: 365));
 
   factory BranchStock.fromJson(Map<String, dynamic> json) {
     return BranchStock(
       branchId: json['branch_id'] ?? '',
       itemId: json['item_id'] ?? '',
       quantity: json['quantity'] ?? 0,
+      batchNumber: json['batch_number'] ?? 'BAT-2026-001',
+      expiryDate: json['expiry_date'] != null
+          ? DateTime.parse(json['expiry_date'])
+          : DateTime.now().add(const Duration(days: 365)),
     );
   }
 }
@@ -230,7 +263,7 @@ class LogisticsDispatch {
       };
 }
 
-// Payroll Record Model (HR Module replacing Sage)
+// Payroll Record Model
 class PayrollRecord {
   final String payrollId;
   final String userId;
@@ -274,5 +307,89 @@ class PayrollRecord {
         'variance_deductions': varianceDeductions,
         'net_pay': netPay,
         'status': status,
+      };
+}
+
+// B2B Debtor Model (Clinic Credit Ledger)
+class B2bDebtor {
+  final String debtorId;
+  final String clinicName;
+  final String phoneNumber;
+  final double totalOwed;
+  final DateTime dueDate;
+  String status; // active, overdue
+
+  B2bDebtor({
+    required this.debtorId,
+    required this.clinicName,
+    required this.phoneNumber,
+    required this.totalOwed,
+    required this.dueDate,
+    required this.status,
+  });
+
+  bool get isOverdue => dueDate.isBefore(DateTime.now()) || status == 'overdue';
+
+  factory B2bDebtor.fromJson(Map<String, dynamic> json) {
+    return B2bDebtor(
+      debtorId: json['debtor_id'] ?? '',
+      clinicName: json['clinic_name'] ?? '',
+      phoneNumber: json['phone_number'] ?? '',
+      totalOwed: (json['total_owed'] is num) ? (json['total_owed'] as num).toDouble() : 0.0,
+      dueDate: json['due_date'] != null
+          ? DateTime.parse(json['due_date'])
+          : DateTime.now().add(const Duration(days: 7)),
+      status: json['status'] ?? 'active',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'debtor_id': debtorId,
+        'clinic_name': clinicName,
+        'phone_number': phoneNumber,
+        'total_owed': totalOwed,
+        'due_date': dueDate.toIso8601String(),
+        'status': status,
+      };
+}
+
+// Purchase Order Model (Auto-Procurement)
+class PurchaseOrder {
+  final String poId;
+  final String supplierName;
+  final String itemId;
+  final int suggestedQty;
+  String status; // draft, approved, ordered
+  final DateTime createdAt;
+
+  PurchaseOrder({
+    required this.poId,
+    required this.supplierName,
+    required this.itemId,
+    required this.suggestedQty,
+    required this.status,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
+
+  factory PurchaseOrder.fromJson(Map<String, dynamic> json) {
+    return PurchaseOrder(
+      poId: json['po_id'] ?? '',
+      supplierName: json['supplier_name'] ?? 'Wholesale Pharma Supplier',
+      itemId: json['item_id'] ?? '',
+      suggestedQty: json['suggested_qty'] ?? 500,
+      status: json['status'] ?? 'draft',
+      createdAt: json['created_at'] != null
+          ? DateTime.parse(json['created_at'])
+          : DateTime.now(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'po_id': poId,
+        'supplier_name': supplierName,
+        'item_id': itemId,
+        'suggested_qty': suggestedQty,
+        'status': status,
+        'created_at': createdAt.toIso8601String(),
       };
 }

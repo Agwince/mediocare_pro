@@ -1,7 +1,7 @@
 -- ==============================================================================
 -- MEDIOCARE PRO: MULTI-BRANCH WHOLESALE PHARMACY MANAGEMENT SYSTEM
 -- B2B SaaS Database Architecture (Supabase PostgreSQL + Row Level Security)
--- HR & Payroll Module Expansion (Sage Replacement)
+-- Enterprise Wholesale ERP Features (Sage ERP Replacement)
 -- Vastage Systems (c) 2026
 -- ==============================================================================
 
@@ -11,6 +11,8 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- ------------------------------------------------------------------------------
 -- 1. DROP EXISTING TABLES (For Clean Provisioning)
 -- ------------------------------------------------------------------------------
+DROP TABLE IF EXISTS purchase_orders CASCADE;
+DROP TABLE IF EXISTS b2b_debtors CASCADE;
 DROP TABLE IF EXISTS payroll_records CASCADE;
 DROP TABLE IF EXISTS logistics CASCADE;
 DROP TABLE IF EXISTS transactions CASCADE;
@@ -31,7 +33,7 @@ CREATE TABLE branches (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Users Table (Expanded with HR & Compensation Fields)
+-- Users Table
 CREATE TABLE users (
     user_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     branch_id UUID REFERENCES branches(branch_id) ON DELETE SET NULL,
@@ -44,26 +46,31 @@ CREATE TABLE users (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Inventory Table (Central Catalog)
+-- Inventory Table (Expanded with Batch Tracking & Expiry Dates)
 CREATE TABLE inventory (
     item_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
     total_stock INT NOT NULL DEFAULT 0 CHECK (total_stock >= 0),
     unit_price NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (unit_price >= 0),
     category TEXT DEFAULT 'General Wholesale',
+    batch_number TEXT NOT NULL DEFAULT 'BAT-2026-001',
+    manufacture_date DATE DEFAULT CURRENT_DATE - INTERVAL '6 months',
+    expiry_date DATE DEFAULT CURRENT_DATE + INTERVAL '12 months',
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Branch Stock Table (Per-branch inventory allocation)
+-- Branch Stock Table (Per-branch inventory allocation with Batch Info)
 CREATE TABLE branch_stock (
     branch_id UUID NOT NULL REFERENCES branches(branch_id) ON DELETE CASCADE,
     item_id UUID NOT NULL REFERENCES inventory(item_id) ON DELETE CASCADE,
     quantity INT NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    batch_number TEXT DEFAULT 'BAT-2026-001',
+    expiry_date DATE DEFAULT CURRENT_DATE + INTERVAL '12 months',
     last_updated TIMESTAMPTZ DEFAULT NOW(),
     PRIMARY KEY (branch_id, item_id)
 );
 
--- Transactions Table (Point of Sale & M-Pesa Logs)
+-- Transactions Table
 CREATE TABLE transactions (
     transaction_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     branch_id UUID NOT NULL REFERENCES branches(branch_id) ON DELETE CASCADE,
@@ -74,7 +81,7 @@ CREATE TABLE transactions (
     timestamp TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Logistics Table (Lorry Dispatches & Delivery Receipts)
+-- Logistics Table
 CREATE TABLE logistics (
     dispatch_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     driver_name TEXT NOT NULL,
@@ -89,7 +96,7 @@ CREATE TABLE logistics (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Payroll Records Table (Automated HR & Payout Module)
+-- Payroll Records Table
 CREATE TABLE payroll_records (
     payroll_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
@@ -99,6 +106,27 @@ CREATE TABLE payroll_records (
     variance_deductions NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
     net_pay NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid')),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- B2B Debtors Table (Clinic Credit Accounts & Credit Ledger)
+CREATE TABLE b2b_debtors (
+    debtor_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    clinic_name TEXT NOT NULL,
+    phone_number TEXT NOT NULL,
+    total_owed NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (total_owed >= 0),
+    due_date DATE NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'overdue')),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Purchase Orders Table (Auto-Procurement System)
+CREATE TABLE purchase_orders (
+    po_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    supplier_name TEXT NOT NULL,
+    item_id UUID NOT NULL REFERENCES inventory(item_id) ON DELETE CASCADE,
+    suggested_qty INT NOT NULL DEFAULT 500,
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'ordered')),
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -113,20 +141,21 @@ ALTER TABLE branch_stock ENABLE ROW LEVEL SECURITY;
 ALTER TABLE transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE logistics ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payroll_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE b2b_debtors ENABLE ROW LEVEL SECURITY;
+ALTER TABLE purchase_orders ENABLE ROW LEVEL SECURITY;
 
--- Helper function to fetch current authenticated user's role
+-- Helper functions
 CREATE OR REPLACE FUNCTION get_current_user_role()
 RETURNS TEXT AS $$
     SELECT role FROM users WHERE user_id = auth.uid() OR pin_code = current_setting('request.headers', true)::json->>'x-pin-code';
 $$ LANGUAGE SQL STABLE;
 
--- Helper function to fetch current authenticated user's branch
 CREATE OR REPLACE FUNCTION get_current_user_branch()
 RETURNS UUID AS $$
     SELECT branch_id FROM users WHERE user_id = auth.uid() OR pin_code = current_setting('request.headers', true)::json->>'x-pin-code';
 $$ LANGUAGE SQL STABLE;
 
--- CEO Policies: Full CRUD across all tables
+-- CEO Policies
 CREATE POLICY "CEO Full Access on Branches" ON branches FOR ALL USING (get_current_user_role() = 'ceo') WITH CHECK (get_current_user_role() = 'ceo');
 CREATE POLICY "CEO Full Access on Users" ON users FOR ALL USING (get_current_user_role() = 'ceo') WITH CHECK (get_current_user_role() = 'ceo');
 CREATE POLICY "CEO Full Access on Inventory" ON inventory FOR ALL USING (true);
@@ -134,17 +163,8 @@ CREATE POLICY "CEO Full Access on Branch Stock" ON branch_stock FOR ALL USING (t
 CREATE POLICY "CEO Full Access on Transactions" ON transactions FOR ALL USING (true);
 CREATE POLICY "CEO Full Access on Logistics" ON logistics FOR ALL USING (true);
 CREATE POLICY "CEO Full Access on Payroll" ON payroll_records FOR ALL USING (get_current_user_role() = 'ceo') WITH CHECK (get_current_user_role() = 'ceo');
-
--- Cashier & Storekeeper Policies
-CREATE POLICY "Cashier Branch Transactions Access" ON transactions
-    FOR ALL
-    USING (get_current_user_role() = 'ceo' OR branch_id = get_current_user_branch())
-    WITH CHECK (get_current_user_role() = 'ceo' OR branch_id = get_current_user_branch());
-
-CREATE POLICY "Storekeeper Logistics Access" ON logistics
-    FOR ALL
-    USING (get_current_user_role() = 'ceo' OR branch_destination = get_current_user_branch())
-    WITH CHECK (get_current_user_role() = 'ceo' OR branch_destination = get_current_user_branch());
+CREATE POLICY "CEO Full Access on B2B Debtors" ON b2b_debtors FOR ALL USING (true);
+CREATE POLICY "CEO Full Access on Purchase Orders" ON purchase_orders FOR ALL USING (true);
 
 -- ------------------------------------------------------------------------------
 -- 4. RICH SEED DATA
@@ -156,42 +176,33 @@ INSERT INTO branches (branch_id, name, location) VALUES
 ('b2222222-2222-2222-2222-222222222222', 'Mombasa Maritime Hub', 'Nyali Commercial District, Mombasa'),
 ('b3333333-3333-3333-3333-333333333333', 'Kisumu Mega-Branch', 'Odinga Oginga Way, Kisumu');
 
--- Insert Users with HR & Payroll Compensation Specs
+-- Insert Users
 INSERT INTO users (user_id, branch_id, full_name, role, pin_code, base_salary, commission_rate, mpesa_phone_number) VALUES
 ('u1111111-1111-1111-1111-111111111111', 'b1111111-1111-1111-1111-111111111111', 'Dr. Vance Vastage', 'ceo', '1111', 250000.00, 0.0500, '+254711000111'),
 ('u2222222-2222-2222-2222-222222222222', 'b1111111-1111-1111-1111-111111111111', 'Sarah Jenkins (Nairobi Cashier)', 'cashier', '2222', 65000.00, 0.0250, '+254722998877'),
-('u3333333-3333-3333-3333-333333333333', 'b1111111-1111-1111-1111-111111111111', 'David Omondi (Storekeeper)', 'storekeeper', '3333', 55000.00, 0.0100, '+254733445566'),
-('u4444444-4444-4444-4444-444444444444', 'b2222222-2222-2222-2222-222222222222', 'Amina Hassan (Mombasa Cashier)', 'cashier', '4444', 60000.00, 0.0200, '+254700112233');
+('u3333333-3333-3333-3333-333333333333', 'b1111111-1111-1111-1111-111111111111', 'David Omondi (Storekeeper)', 'storekeeper', '3333', 55000.00, 0.0100, '+254733445566');
 
--- Insert Inventory Items
-INSERT INTO inventory (item_id, name, total_stock, unit_price, category) VALUES
-('i1111111-1111-1111-1111-111111111111', 'Augmentin 625mg (Pack of 14)', 2500, 900.00, 'Antibiotics'),
-('i2222222-2222-2222-2222-222222222222', 'Amoxicillin 500mg (Box 100s)', 4800, 450.00, 'Antibiotics'),
-('i3333333-3333-3333-3333-333333333333', 'Paracetamol Extra 500mg (Box 100s)', 12000, 180.00, 'Analgesics'),
-('i4444444-4444-4444-4444-444444444444', 'Ciprofloxacin 500mg (Box 100s)', 3100, 620.00, 'Antibiotics'),
-('i5555555-5555-5555-5555-555555555555', 'Ventolin Evohaler 100mcg', 1400, 850.00, 'Respiratory'),
-('i6666666-6666-6666-6666-666666666666', 'Insulin Glargine 100 IU/ml Pen', 600, 2400.00, 'Diabetes Care');
+-- Insert Inventory Items with Batch Tracking & Expiry Dates (Includes upcoming expiring risk stock)
+INSERT INTO inventory (item_id, name, total_stock, unit_price, category, batch_number, manufacture_date, expiry_date) VALUES
+('i1111111-1111-1111-1111-111111111111', 'Augmentin 625mg (Pack of 14)', 2500, 900.00, 'Antibiotics', 'BAT-AUG-2026A', CURRENT_DATE - INTERVAL '5 months', CURRENT_DATE + INTERVAL '10 months'),
+('i2222222-2222-2222-2222-222222222222', 'Amoxicillin 500mg (Box 100s)', 4800, 450.00, 'Antibiotics', 'BAT-AMX-2026B', CURRENT_DATE - INTERVAL '4 months', CURRENT_DATE + INTERVAL '14 months'),
+('i3333333-3333-3333-3333-333333333333', 'Paracetamol Extra 500mg (Box 100s)', 12000, 180.00, 'Analgesics', 'BAT-PCM-2026C', CURRENT_DATE - INTERVAL '3 months', CURRENT_DATE + INTERVAL '18 months'),
+('i4444444-4444-4444-4444-444444444444', 'Ciprofloxacin 500mg (Box 100s)', 950, 620.00, 'Antibiotics', 'BAT-CIP-2025X', CURRENT_DATE - INTERVAL '10 months', CURRENT_DATE + INTERVAL '40 days'), -- EXPIRING WITHIN 60 DAYS!
+('i5555555-5555-5555-5555-555555555555', 'Ventolin Evohaler 100mcg', 800, 850.00, 'Respiratory', 'BAT-VNT-2026D', CURRENT_DATE - INTERVAL '2 months', CURRENT_DATE + INTERVAL '8 months'),
+('i6666666-6666-6666-6666-666666666666', 'Insulin Glargine 100 IU/ml Pen', 450, 2400.00, 'Diabetes Care', 'BAT-INS-2025Z', CURRENT_DATE - INTERVAL '11 months', CURRENT_DATE + INTERVAL '25 days'); -- EXPIRING WITHIN 60 DAYS!
 
 -- Insert Branch Stock
-INSERT INTO branch_stock (branch_id, item_id, quantity) VALUES
-('b1111111-1111-1111-1111-111111111111', 'i1111111-1111-1111-1111-111111111111', 1000),
-('b1111111-1111-1111-1111-111111111111', 'i2222222-2222-2222-2222-222222222222', 2000),
-('b2222222-2222-2222-2222-222222222222', 'i4444444-4444-4444-4444-444444444444', 1500);
+INSERT INTO branch_stock (branch_id, item_id, quantity, batch_number, expiry_date) VALUES
+('b1111111-1111-1111-1111-111111111111', 'i1111111-1111-1111-1111-111111111111', 1000, 'BAT-AUG-2026A', CURRENT_DATE + INTERVAL '10 months'),
+('b1111111-1111-1111-1111-111111111111', 'i4444444-4444-4444-4444-444444444444', 950, 'BAT-CIP-2025X', CURRENT_DATE + INTERVAL '40 days');
 
--- Insert Sample Transactions
-INSERT INTO transactions (transaction_id, branch_id, cashier_id, amount, mpesa_receipt, status, timestamp) VALUES
-('t1111111-1111-1111-1111-111111111111', 'b1111111-1111-1111-1111-111111111111', 'u2222222-2222-2222-2222-222222222222', 128250.00, 'QFH88291X0', 'COMPLETED', NOW() - INTERVAL '15 minutes'),
-('t2222222-2222-2222-2222-222222222222', 'b1111111-1111-1111-1111-111111111111', 'u2222222-2222-2222-2222-222222222222', 45000.00, 'QFH99302Y1', 'SETTLED', NOW() - INTERVAL '45 minutes'),
-('t3333333-3333-3333-3333-333333333333', 'b2222222-2222-2222-2222-222222222222', 'u4444444-4444-4444-4444-444444444444', 93500.00, 'QFH11482Z3', 'COMPLETED', NOW() - INTERVAL '1 hour');
+-- Insert B2B Debtors (Clinic Credit Accounts)
+INSERT INTO b2b_debtors (debtor_id, clinic_name, phone_number, total_owed, due_date, status) VALUES
+('d1111111-1111-1111-1111-111111111111', 'St. Mary Community Hospital', '+254712345678', 185000.00, CURRENT_DATE - INTERVAL '5 days', 'overdue'),
+('d2222222-2222-2222-2222-222222222222', 'Avenue Healthcare Clinic', '+254798765432', 92000.00, CURRENT_DATE + INTERVAL '12 days', 'active'),
+('d3333333-3333-3333-3333-333333333333', 'Neema Medical Center', '+254722114477', 245000.00, CURRENT_DATE - INTERVAL '14 days', 'overdue');
 
--- Insert Sample Logistics Dispatches
-INSERT INTO logistics (dispatch_id, driver_name, branch_destination, item_payload, status, variance_alert, expected_qty, received_qty, notes) VALUES
-('d1111111-1111-1111-1111-111111111111', 'Juma Kamau (Lorry KDA 892A)', 'b1111111-1111-1111-1111-111111111111', 
- '{"item_id": "i1111111-1111-1111-1111-111111111111", "item_name": "Augmentin 625mg", "unit_price": 900}', 
- 'in-transit', TRUE, 150, 100, 'RED FLAG: Delivery short by 50 packs. Missing value KES 45,000.');
-
--- Insert Pre-Populated Payroll Records for August 2026
-INSERT INTO payroll_records (payroll_id, user_id, month_year, base_pay, earned_commissions, variance_deductions, net_pay, status) VALUES
-('p1111111-1111-1111-1111-111111111111', 'u2222222-2222-2222-2222-222222222222', 'August 2026', 65000.00, 4331.25, 0.00, 69331.25, 'pending'),
-('p2222222-2222-2222-2222-222222222222', 'u3333333-3333-3333-3333-333333333333', 'August 2026', 55000.00, 1200.00, 45000.00, 11200.00, 'pending'),
-('p3333333-3333-3333-3333-333333333333', 'u4444444-4444-4444-4444-444444444444', 'August 2026', 60000.00, 1870.00, 0.00, 61870.00, 'pending');
+-- Insert Purchase Orders (Auto-Procurement)
+INSERT INTO purchase_orders (po_id, supplier_name, item_id, suggested_qty, status) VALUES
+('po111111-1111-1111-1111-111111111111', 'GSK Kenya Distributors', 'i4444444-4444-4444-4444-444444444444', 2000, 'approved'),
+('po222222-2222-2222-2222-222222222222', 'Sanofi Aventis Wholesale', 'i6666666-6666-6666-6666-666666666666', 1000, 'draft');
