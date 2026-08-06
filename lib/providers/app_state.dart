@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/supabase_service.dart';
+import '../services/africas_talking_service.dart';
 
 class AppState extends ChangeNotifier {
   final SupabaseService _supabaseService = SupabaseService();
@@ -16,6 +17,11 @@ class AppState extends ChangeNotifier {
   List<PayrollRecord> payrollRecords = [];
   List<B2bDebtor> debtors = [];
   List<PurchaseOrder> purchaseOrders = [];
+  List<BranchExpense> branchExpenses = [];
+
+  // Offline-First Engine State
+  bool isOfflineMode = false;
+  List<PharmacyTransaction> offlineTransactionQueue = [];
 
   // POS State
   Map<String, int> posCart = {}; // itemId -> quantity
@@ -35,7 +41,91 @@ class AppState extends ChangeNotifier {
     payrollRecords = List.from(_supabaseService.mockPayrollRecords);
     debtors = List.from(_supabaseService.mockDebtors);
     purchaseOrders = List.from(_supabaseService.mockPurchaseOrders);
+    
+    // Seed initial petty cash expenses
+    branchExpenses = [
+      BranchExpense(
+        expenseId: 'exp_001',
+        branchId: branches.first.branchId,
+        amount: 3500.0,
+        category: 'fuel',
+        loggedBy: 'u2222222-2222-2222-2222-222222222222',
+        notes: 'Lorry fuel for Nairobi Central delivery round',
+      ),
+      BranchExpense(
+        expenseId: 'exp_002',
+        branchId: branches.first.branchId,
+        amount: 1200.0,
+        category: 'cleaning',
+        loggedBy: 'u2222222-2222-2222-2222-222222222222',
+        notes: 'Sanitation supplies for cold-chain storage',
+      ),
+    ];
+
     recalculatePayroll();
+  }
+
+  // --- OFFLINE-FIRST ENGINE METHODS ---
+  void toggleOfflineMode(bool offline) {
+    isOfflineMode = offline;
+    notifyListeners();
+  }
+
+  void processOfflineTransaction(PharmacyTransaction tx) {
+    offlineTransactionQueue.add(tx);
+    transactions.insert(0, tx);
+    clearCart();
+    recalculatePayroll();
+    notifyListeners();
+  }
+
+  Future<int> syncOfflineQueue() async {
+    int count = offlineTransactionQueue.length;
+    if (count > 0) {
+      await Future.delayed(const Duration(milliseconds: 800));
+      for (var tx in offlineTransactionQueue) {
+        final index = transactions.indexWhere((t) => t.transactionId == tx.transactionId);
+        if (index != -1) {
+          transactions[index] = PharmacyTransaction(
+            transactionId: tx.transactionId,
+            branchId: tx.branchId,
+            cashierId: tx.cashierId,
+            amount: tx.amount,
+            mpesaReceipt: tx.mpesaReceipt,
+            status: 'SETTLED',
+            timestamp: tx.timestamp,
+          );
+        }
+      }
+      offlineTransactionQueue.clear();
+      recalculatePayroll();
+      notifyListeners();
+    }
+    return count;
+  }
+
+  // --- PETTY CASH EXPENSE METHODS ---
+  void logBranchExpense({
+    required double amount,
+    required String category,
+    required String notes,
+  }) {
+    final expense = BranchExpense(
+      expenseId: 'exp_${DateTime.now().millisecondsSinceEpoch}',
+      branchId: currentBranch?.branchId ?? branches.first.branchId,
+      amount: amount,
+      category: category,
+      loggedBy: currentUser?.userId ?? 'u2222222-2222-2222-2222-222222222222',
+      notes: notes,
+      timestamp: DateTime.now(),
+    );
+
+    branchExpenses.insert(0, expense);
+    notifyListeners();
+  }
+
+  double get totalPettyCashExpenses {
+    return branchExpenses.fold(0.0, (sum, e) => sum + e.amount);
   }
 
   void recalculatePayroll() {
@@ -100,7 +190,7 @@ class AppState extends ChangeNotifier {
   // --- AUTO-PROCUREMENT & LOW STOCK METRICS ---
 
   List<InventoryItem> get lowStockItems {
-    return inventory.where((item) => item.totalStock < 1500).toList();
+    return inventory.where((item) => item.isLowStock).toList();
   }
 
   void generatePurchaseOrder({
@@ -113,7 +203,7 @@ class AppState extends ChangeNotifier {
       supplierName: supplierName,
       itemId: itemId,
       suggestedQty: suggestedQty,
-      status: 'approved',
+      status: 'ordered',
     );
 
     purchaseOrders.insert(0, newPo);
@@ -128,6 +218,23 @@ class AppState extends ChangeNotifier {
 
   int get overdueDebtorCount {
     return debtors.where((d) => d.isOverdue).length;
+  }
+
+  Future<AfricasTalkingSmsResult> triggerAfricasTalkingOverdueSms(B2bDebtor debtor) async {
+    return await AfricasTalkingService.sendOverdueInvoiceReminder(
+      clinicName: debtor.clinicName,
+      recipientPhone: debtor.phoneNumber,
+      totalOwed: debtor.totalOwed,
+    );
+  }
+
+  Future<AfricasTalkingSmsResult> triggerAfricasTalkingDispatchSms(LogisticsDispatch dispatch) async {
+    return await AfricasTalkingService.sendDispatchNotification(
+      driverName: dispatch.driverName,
+      recipientPhone: '+254798765432', // Storekeeper David Omondi
+      destinationBranch: dispatch.branchDestination,
+      itemSummary: '${dispatch.expectedQty} units of ${dispatch.itemPayload['item_name']}',
+    );
   }
 
   // Auth: Login by PIN
@@ -295,14 +402,18 @@ class AppState extends ChangeNotifier {
       cashierId: currentUser?.userId,
       amount: amount,
       mpesaReceipt: 'QFH${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}',
-      status: 'COMPLETED',
+      status: isOfflineMode ? 'PENDING' : 'COMPLETED',
       timestamp: DateTime.now(),
     );
 
-    transactions.insert(0, newTx);
-    clearCart();
-    recalculatePayroll();
-    notifyListeners();
+    if (isOfflineMode) {
+      processOfflineTransaction(newTx);
+    } else {
+      transactions.insert(0, newTx);
+      clearCart();
+      recalculatePayroll();
+      notifyListeners();
+    }
     return newTx;
   }
 

@@ -38,7 +38,7 @@ class _CashierPOSState extends State<CashierPOS> {
             Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                color: AppTheme.accentCyan.withOpacity(0.2),
+                color: AppTheme.accentCyan.withValues(alpha: 0.2),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.point_of_sale_rounded, color: AppTheme.accentCyan, size: 22),
@@ -60,8 +60,64 @@ class _CashierPOSState extends State<CashierPOS> {
           ],
         ),
         actions: [
+          // OFFLINE QUEUE BADGE & TOGGLE
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                if (appState.offlineTransactionQueue.isNotEmpty)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.warningOrange,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    ),
+                    onPressed: () async {
+                      int count = await appState.syncOfflineQueue();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: AppTheme.primary,
+                            content: Text('$count offline transactions synced to Supabase!', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.black)),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.sync_rounded, size: 16, color: Colors.black),
+                    label: Text(
+                      'SYNC OFFLINE QUEUE (${appState.offlineTransactionQueue.length})',
+                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                const SizedBox(width: 8),
+                Row(
+                  children: [
+                    Text(
+                      appState.isOfflineMode ? 'OFFLINE POS' : 'ONLINE',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: appState.isOfflineMode ? AppTheme.warningOrange : AppTheme.primaryLight,
+                      ),
+                    ),
+                    Switch(
+                      value: appState.isOfflineMode,
+                      activeColor: AppTheme.warningOrange,
+                      onChanged: (val) => appState.toggleOfflineMode(val),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          // LOG PETTY CASH BUTTON
+          IconButton(
+            icon: const Icon(Icons.receipt_rounded, color: AppTheme.primaryLight),
+            tooltip: 'Log Petty Cash Expense',
+            onPressed: () => _showPettyCashExpenseModal(context, appState, currencyFormat),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
                 Text(
@@ -221,7 +277,7 @@ class _CashierPOSState extends State<CashierPOS> {
                                 margin: const EdgeInsets.only(bottom: 10),
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.bgSurface.withOpacity(0.5),
+                                  color: AppTheme.bgSurface.withValues(alpha: 0.5),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(color: const Color(0xFF334155)),
                                 ),
@@ -267,7 +323,7 @@ class _CashierPOSState extends State<CashierPOS> {
                                         margin: const EdgeInsets.only(top: 4),
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: AppTheme.primary.withOpacity(0.15),
+                                          color: AppTheme.primary.withValues(alpha: 0.15),
                                           borderRadius: BorderRadius.circular(4),
                                         ),
                                         child: Text(
@@ -302,9 +358,9 @@ class _CashierPOSState extends State<CashierPOS> {
                       onPressed: appState.posCart.isEmpty
                           ? null
                           : () => _showMpesaStkPushModal(context, appState, currencyFormat),
-                      icon: const Icon(Icons.phone_android_rounded, color: Colors.black),
+                      icon: Icon(appState.isOfflineMode ? Icons.queue_rounded : Icons.phone_android_rounded, color: Colors.black),
                       label: Text(
-                        'TRIGGER M-PESA STK PUSH',
+                        appState.isOfflineMode ? 'QUEUE TRANSACTION (OFFLINE)' : 'TRIGGER M-PESA STK PUSH',
                         style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black),
                       ),
                     ),
@@ -332,7 +388,7 @@ class _CashierPOSState extends State<CashierPOS> {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: AppTheme.primary.withOpacity(0.1),
+              color: AppTheme.primary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(10),
             ),
             child: const Icon(Icons.medication_liquid_outlined, color: AppTheme.primary, size: 26),
@@ -415,6 +471,106 @@ class _CashierPOSState extends State<CashierPOS> {
     );
   }
 
+  // Petty Cash Expense Logging Modal
+  void _showPettyCashExpenseModal(BuildContext context, AppState appState, NumberFormat format) {
+    final amountController = TextEditingController();
+    final notesController = TextEditingController();
+    String category = 'fuel';
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return AlertDialog(
+              backgroundColor: AppTheme.bgCard,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: Row(
+                children: [
+                  const Icon(Icons.receipt_long_outlined, color: AppTheme.accentCyan),
+                  const SizedBox(width: 10),
+                  Text('LOG BRANCH PETTY CASH EXPENSE', style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              content: SizedBox(
+                width: 360,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Expense Category:', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textMuted)),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: ['fuel', 'cleaning', 'misc'].map((cat) {
+                        bool isSel = category == cat;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8.0),
+                          child: ChoiceChip(
+                            label: Text(cat.toUpperCase()),
+                            selected: isSel,
+                            onSelected: (val) {
+                              if (val) setModalState(() => category = cat);
+                            },
+                            selectedColor: AppTheme.accentCyan,
+                            labelStyle: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 11, color: isSel ? Colors.black : Colors.white),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: amountController,
+                      keyboardType: TextInputType.number,
+                      style: GoogleFonts.inter(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'Expense Amount (KES)',
+                        prefixIcon: Icon(Icons.money, color: AppTheme.accentCyan),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: notesController,
+                      style: GoogleFonts.inter(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'Expense Description / Notes',
+                        prefixIcon: Icon(Icons.notes, color: AppTheme.accentCyan),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CANCEL')),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentCyan, foregroundColor: Colors.black),
+                  onPressed: () {
+                    double amt = double.tryParse(amountController.text) ?? 0.0;
+                    if (amt > 0) {
+                      appState.logBranchExpense(
+                        amount: amt,
+                        category: category,
+                        notes: notesController.text.isNotEmpty ? notesController.text : 'Petty cash expense',
+                      );
+                      Navigator.pop(dialogContext);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          backgroundColor: AppTheme.accentCyan,
+                          content: Text('Petty cash expense of ${format.format(amt)} logged!', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.black)),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.check, size: 16, color: Colors.black),
+                  label: const Text('SAVE EXPENSE'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   // Interactive Mock M-Pesa STK Modal
   void _showMpesaStkPushModal(BuildContext context, AppState appState, NumberFormat format) {
     final totals = appState.calculateCartTotals();
@@ -451,7 +607,7 @@ class _MpesaStkModalState extends State<_MpesaStkModal> {
   }
 
   Future<void> _simulateStkPush() async {
-    await Future.delayed(const Duration(seconds: 3));
+    await Future.delayed(const Duration(seconds: 2));
     if (mounted) {
       final appState = Provider.of<AppState>(context, listen: false);
       final tx = await appState.triggerMpesaStkPush(amount: widget.payableAmount);
@@ -464,6 +620,8 @@ class _MpesaStkModalState extends State<_MpesaStkModal> {
 
   @override
   Widget build(BuildContext context) {
+    final appState = Provider.of<AppState>(context);
+
     return AlertDialog(
       backgroundColor: AppTheme.bgCard,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
@@ -476,19 +634,25 @@ class _MpesaStkModalState extends State<_MpesaStkModal> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: AppTheme.primary.withOpacity(0.15),
+                  color: AppTheme.primary.withValues(alpha: 0.15),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.phone_android_rounded, color: AppTheme.primary, size: 48),
+                child: Icon(
+                  appState.isOfflineMode ? Icons.queue_rounded : Icons.phone_android_rounded,
+                  color: AppTheme.primary,
+                  size: 48,
+                ),
               ).animate(onPlay: (controller) => controller.repeat()).scaleXY(end: 1.1, duration: 800.ms, curve: Curves.easeInOut),
               const SizedBox(height: 20),
               Text(
-                'TRIGGERING M-PESA STK PUSH',
+                appState.isOfflineMode ? 'CACHING TRANSACTION OFFLINE' : 'TRIGGERING M-PESA STK PUSH',
                 style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.primaryLight),
               ),
               const SizedBox(height: 8),
               Text(
-                'Sending STK prompt of ${widget.format.format(widget.payableAmount)} to customer handset...',
+                appState.isOfflineMode
+                    ? 'Saving ${widget.format.format(widget.payableAmount)} order locally into offline queue...'
+                    : 'Sending STK prompt of ${widget.format.format(widget.payableAmount)} to customer handset...',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textMuted),
               ),
@@ -505,7 +669,7 @@ class _MpesaStkModalState extends State<_MpesaStkModal> {
               ).animate().scale(duration: 400.ms, curve: Curves.easeOutBack),
               const SizedBox(height: 20),
               Text(
-                'PAYMENT RECEIVED & LOGGED!',
+                appState.isOfflineMode ? 'TRANSACTION QUEUED OFFLINE!' : 'PAYMENT RECEIVED & LOGGED!',
                 style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.primary),
               ),
               const SizedBox(height: 8),

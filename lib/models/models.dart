@@ -58,7 +58,7 @@ class UserModel {
       pinCode: json['pin_code'] ?? '',
       baseSalary: (json['base_salary'] is num) ? (json['base_salary'] as num).toDouble() : 0.0,
       commissionRate: (json['commission_rate'] is num) ? (json['commission_rate'] as num).toDouble() : 0.0,
-      mpesaPhoneNumber: json['mpesa_phone_number'] ?? '+254700000000',
+      mpesaPhoneNumber: json['mpesa_phone_number'] ?? json['mpesa_phone'] ?? '+254700000000',
     );
   }
 
@@ -80,6 +80,7 @@ class InventoryItem {
   final String name;
   int totalStock;
   final double unitPrice;
+  final int lowStockThreshold;
   final String category;
   final String batchNumber;
   final DateTime manufactureDate;
@@ -90,6 +91,7 @@ class InventoryItem {
     required this.name,
     required this.totalStock,
     required this.unitPrice,
+    this.lowStockThreshold = 1500,
     this.category = 'Wholesale Medicine',
     required this.batchNumber,
     required this.manufactureDate,
@@ -105,12 +107,15 @@ class InventoryItem {
     return expiryDate.difference(DateTime.now()).inDays;
   }
 
+  bool get isLowStock => totalStock < lowStockThreshold;
+
   factory InventoryItem.fromJson(Map<String, dynamic> json) {
     return InventoryItem(
       itemId: json['item_id'] ?? '',
       name: json['name'] ?? '',
       totalStock: json['total_stock'] ?? 0,
       unitPrice: (json['unit_price'] is num) ? (json['unit_price'] as num).toDouble() : 0.0,
+      lowStockThreshold: json['low_stock_threshold'] ?? 1500,
       category: json['category'] ?? 'Wholesale Medicine',
       batchNumber: json['batch_number'] ?? 'BAT-2026-001',
       manufactureDate: json['manufacture_date'] != null
@@ -127,6 +132,7 @@ class InventoryItem {
         'name': name,
         'total_stock': totalStock,
         'unit_price': unitPrice,
+        'low_stock_threshold': lowStockThreshold,
         'category': category,
         'batch_number': batchNumber,
         'manufacture_date': manufactureDate.toIso8601String(),
@@ -391,5 +397,50 @@ class PurchaseOrder {
         'suggested_qty': suggestedQty,
         'status': status,
         'created_at': createdAt.toIso8601String(),
+      };
+}
+
+// Petty Cash Branch Expense Model
+class BranchExpense {
+  final String expenseId;
+  final String branchId;
+  final double amount;
+  final String category; // fuel, cleaning, misc
+  final String loggedBy;
+  final String notes;
+  final DateTime timestamp;
+
+  BranchExpense({
+    required this.expenseId,
+    required this.branchId,
+    required this.amount,
+    required this.category,
+    required this.loggedBy,
+    required this.notes,
+    DateTime? timestamp,
+  }) : timestamp = timestamp ?? DateTime.now();
+
+  factory BranchExpense.fromJson(Map<String, dynamic> json) {
+    return BranchExpense(
+      expenseId: json['expense_id'] ?? '',
+      branchId: json['branch_id'] ?? '',
+      amount: (json['amount'] is num) ? (json['amount'] as num).toDouble() : 0.0,
+      category: json['category'] ?? 'misc',
+      loggedBy: json['logged_by'] ?? 'Staff',
+      notes: json['notes'] ?? '',
+      timestamp: json['timestamp'] != null
+          ? DateTime.parse(json['timestamp'])
+          : DateTime.now(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'expense_id': expenseId,
+        'branch_id': branchId,
+        'amount': amount,
+        'category': category,
+        'logged_by': loggedBy,
+        'notes': notes,
+        'timestamp': timestamp.toIso8601String(),
       };
 }

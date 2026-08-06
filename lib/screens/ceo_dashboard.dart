@@ -16,7 +16,7 @@ class CEODashboard extends StatefulWidget {
 }
 
 class _CEODashboardState extends State<CEODashboard> {
-  int _activeTab = 0; // 0: Overview, 1: HR & Payroll, 2: B2B Credit Ledger, 3: Auto-Procurement
+  int _activeTab = 0; // 0: Overview, 1: HR & Payroll, 2: B2B Credit Ledger, 3: Auto-Procurement, 4: Petty Cash Expenses
 
   @override
   Widget build(BuildContext context) {
@@ -114,6 +114,13 @@ class _CEODashboardState extends State<CEODashboard> {
                     Icons.local_hospital_outlined,
                     badge: appState.lowStockItems.isNotEmpty ? '${appState.lowStockItems.length} LOW' : null,
                   ),
+                  const SizedBox(width: 10),
+                  _buildTabButton(
+                    4,
+                    'PETTY CASH & EXPENSES',
+                    Icons.receipt_long_outlined,
+                    badge: appState.branchExpenses.isNotEmpty ? '${appState.branchExpenses.length}' : null,
+                  ),
                 ],
               ),
             ),
@@ -175,6 +182,9 @@ class _CEODashboardState extends State<CEODashboard> {
             ] else if (_activeTab == 3) ...[
               // AUTO-PROCUREMENT TAB
               _buildAutoProcurementPanel(context, appState, currencyFormat),
+            ] else if (_activeTab == 4) ...[
+              // PETTY CASH EXPENSES TAB
+              _buildPettyCashExpensesPanel(context, appState, currencyFormat),
             ],
           ],
         ),
@@ -342,6 +352,102 @@ class _CEODashboardState extends State<CEODashboard> {
     ).animate().fadeIn(duration: 400.ms);
   }
 
+  // PETTY CASH EXPENSES AUDIT PANEL
+  Widget _buildPettyCashExpensesPanel(BuildContext context, AppState appState, NumberFormat format) {
+    final dateFormat = DateFormat('MMM dd, hh:mm a');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppTheme.bgCard,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFF334155)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'BRANCH PETTY CASH EXPENSES & AUDIT LEDGER',
+                        style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textMain),
+                      ),
+                      Text(
+                        'Real-time tracking of branch operational expenses (Fuel, Cleaning, Misc).',
+                        style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textMuted),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.bgSurface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.accentCyan.withValues(alpha: 0.4)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text('TOTAL PETTY CASH LOGGED', style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.textMuted)),
+                        Text(format.format(appState.totalPettyCashExpenses), style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.accentCyan)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              const Divider(color: Color(0xFF334155)),
+              const SizedBox(height: 16),
+
+              // Expenses Datatable
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowColor: WidgetStateProperty.all(AppTheme.bgSurface),
+                  columns: const [
+                    DataColumn(label: Text('Timestamp')),
+                    DataColumn(label: Text('Expense Category')),
+                    DataColumn(label: Text('Description / Notes')),
+                    DataColumn(label: Text('Amount')),
+                  ],
+                  rows: appState.branchExpenses.map((exp) {
+                    return DataRow(
+                      cells: [
+                        DataCell(Text(dateFormat.format(exp.timestamp), style: GoogleFonts.inter(fontSize: 12))),
+                        DataCell(
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppTheme.accentCyan.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              exp.category.toUpperCase(),
+                              style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.accentCyan),
+                            ),
+                          ),
+                        ),
+                        DataCell(Text(exp.notes, style: GoogleFonts.inter(fontSize: 13))),
+                        DataCell(Text(format.format(exp.amount), style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textMain))),
+                      ],
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ).animate().fadeIn(duration: 400.ms);
+  }
+
   // B2B CREDIT LEDGER PANEL
   Widget _buildB2bCreditLedgerPanel(BuildContext context, AppState appState, NumberFormat format) {
     return Column(
@@ -449,7 +555,12 @@ class _CEODashboardState extends State<CEODashboard> {
                               foregroundColor: isOverdue ? Colors.black : AppTheme.textMain,
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                             ),
-                            onPressed: () => _showAfricasTalkingSmsModal(context, debtor, format),
+                            onPressed: () async {
+                              final res = await appState.triggerAfricasTalkingOverdueSms(debtor);
+                              if (context.mounted) {
+                                _showAfricasTalkingSmsModal(context, debtor, format, res);
+                              }
+                            },
                             icon: const Icon(Icons.sms_outlined, size: 16),
                             label: Text(
                               'TRIGGER SMS REMINDER',
@@ -614,7 +725,7 @@ class _CEODashboardState extends State<CEODashboard> {
   }
 
   // Interactive Africa's Talking SMS Debt Collection Modal
-  void _showAfricasTalkingSmsModal(BuildContext context, B2bDebtor debtor, NumberFormat format) {
+  void _showAfricasTalkingSmsModal(BuildContext context, B2bDebtor debtor, NumberFormat format, dynamic smsResult) {
     showDialog(
       context: context,
       builder: (dialogContext) {
@@ -647,7 +758,7 @@ class _CEODashboardState extends State<CEODashboard> {
                     border: Border.all(color: const Color(0xFF334155)),
                   ),
                   child: Text(
-                    '"DEAR ${debtor.clinicName.toUpperCase()}, YOUR MEDIOCARE WHOLESALE CREDIT BALANCE OF ${format.format(debtor.totalOwed)} IS OVERDUE. PLEASE SETTLE VIA M-PESA PAYBILL 882910 ACC: ${debtor.clinicName.replaceAll(' ', '')}."',
+                    '"${smsResult.messageBody}"',
                     style: GoogleFonts.firaCode(fontSize: 11, color: AppTheme.primaryLight),
                   ),
                 ),
