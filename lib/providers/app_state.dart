@@ -9,9 +9,11 @@ class AppState extends ChangeNotifier {
   Branch? currentBranch;
   
   List<Branch> branches = [];
+  List<UserModel> users = [];
   List<InventoryItem> inventory = [];
   List<PharmacyTransaction> transactions = [];
   List<LogisticsDispatch> logistics = [];
+  List<PayrollRecord> payrollRecords = [];
 
   // POS State
   Map<String, int> posCart = {}; // itemId -> quantity
@@ -24,9 +26,59 @@ class AppState extends ChangeNotifier {
 
   void _initializeData() {
     branches = _supabaseService.mockBranches;
+    users = List.from(_supabaseService.mockUsers);
     inventory = _supabaseService.mockInventory;
     transactions = List.from(_supabaseService.mockTransactions);
     logistics = List.from(_supabaseService.mockLogistics);
+    payrollRecords = List.from(_supabaseService.mockPayrollRecords);
+    recalculatePayroll();
+  }
+
+  void recalculatePayroll() {
+    for (var user in users) {
+      if (user.role == 'ceo') continue;
+
+      // 1. Calculate Commissions from Transactions
+      double userSales = transactions
+          .where((t) => t.cashierId == user.userId && (t.status == 'COMPLETED' || t.status == 'SETTLED'))
+          .fold(0.0, (sum, t) => sum + t.amount);
+      double commissions = userSales * user.commissionRate;
+
+      // 2. Calculate Variance Deductions for Storekeepers / Staff assigned to Flagged Dispatches
+      double deductions = 0.0;
+      if (user.role == 'storekeeper') {
+        for (var dispatch in logistics) {
+          if (dispatch.varianceAlert) {
+            int missing = dispatch.expectedQty - dispatch.receivedQty;
+            double unitPrice = (dispatch.itemPayload['unit_price'] as num?)?.toDouble() ?? 0.0;
+            deductions += (missing * unitPrice);
+          }
+        }
+      }
+
+      // 3. Update or Create Payroll Record
+      int index = payrollRecords.indexWhere((p) => p.userId == user.userId);
+      double net = user.baseSalary + commissions - deductions;
+
+      if (index != -1) {
+        payrollRecords[index].earnedCommissions = commissions;
+        payrollRecords[index].varianceDeductions = deductions;
+        payrollRecords[index].netPay = net;
+      } else {
+        payrollRecords.add(
+          PayrollRecord(
+            payrollId: 'p_${user.userId.substring(0, 8)}',
+            userId: user.userId,
+            monthYear: 'August 2026',
+            basePay: user.baseSalary,
+            earnedCommissions: commissions,
+            varianceDeductions: deductions,
+            netPay: net,
+            status: 'pending',
+          ),
+        );
+      }
+    }
     notifyListeners();
   }
 
@@ -62,14 +114,12 @@ class AppState extends ChangeNotifier {
 
   // --- CEO METRICS & CALCULATIONS ---
 
-  // Total aggregated daily revenue across all branches
   double get totalDailyRevenue {
     return transactions
         .where((t) => t.status == 'COMPLETED' || t.status == 'SETTLED')
         .fold(0.0, (sum, t) => sum + t.amount);
   }
 
-  // STK Pushed vs Bank Settled totals
   double get totalStkPushed {
     return transactions
         .where((t) => t.status == 'COMPLETED')
@@ -82,7 +132,6 @@ class AppState extends ChangeNotifier {
         .fold(0.0, (sum, t) => sum + t.amount);
   }
 
-  // Monetized Variance Calculation: missing_qty * unit_price
   double get monetizedVarianceTotal {
     double totalMissingVal = 0.0;
     for (var dispatch in logistics) {
@@ -101,7 +150,6 @@ class AppState extends ChangeNotifier {
     return logistics.where((d) => d.varianceAlert).toList();
   }
 
-  // Branch Performance Leaderboard Data
   List<Map<String, dynamic>> get branchLeaderboard {
     List<Map<String, dynamic>> board = [];
     for (var branch in branches) {
@@ -109,7 +157,6 @@ class AppState extends ChangeNotifier {
           .where((t) => t.branchId == branch.branchId && (t.status == 'COMPLETED' || t.status == 'SETTLED'))
           .fold(0.0, (sum, t) => sum + t.amount);
       
-      // Target set at KES 250,000 per branch
       double target = 250000.0;
       double progress = (branchSales / target).clamp(0.0, 1.0);
 
@@ -122,6 +169,24 @@ class AppState extends ChangeNotifier {
     }
     board.sort((a, b) => (b['sales'] as double).compareTo(a['sales'] as double));
     return board;
+  }
+
+  // --- HR & PAYROLL METRICS ---
+
+  double get totalMonthlyPayrollPayable {
+    return payrollRecords.fold(0.0, (sum, p) => sum + p.netPay);
+  }
+
+  int get pendingPayrollCount {
+    return payrollRecords.where((p) => p.status == 'pending').length;
+  }
+
+  // M-Pesa B2C Bulk Disbursement
+  Future<void> disbursePayrollMpesaB2C() async {
+    for (var record in payrollRecords) {
+      record.status = 'paid';
+    }
+    notifyListeners();
   }
 
   // --- POS CART & WHOLESALE TIER CALCULATIONS ---
@@ -147,9 +212,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Calculate cart line item subtotal with Wholesale Tier Discount:
-  // Tier 1: >20 units => 5% discount
-  // Tier 2: >50 units => 15% discount
   Map<String, dynamic> calculateCartTotals() {
     double subtotal = 0.0;
     double totalDiscount = 0.0;
@@ -161,9 +223,9 @@ class AppState extends ChangeNotifier {
       double discountRate = 0.0;
 
       if (qty >= 50) {
-        discountRate = 0.15; // 15% off for >50
+        discountRate = 0.15;
       } else if (qty >= 20) {
-        discountRate = 0.05; // 5% off for >20
+        discountRate = 0.05;
       }
 
       double itemDiscount = itemPrice * discountRate;
@@ -182,7 +244,6 @@ class AppState extends ChangeNotifier {
     };
   }
 
-  // Log Transaction (Mock Trigger M-Pesa STK)
   Future<PharmacyTransaction> triggerMpesaStkPush({required double amount}) async {
     final newTx = PharmacyTransaction(
       transactionId: 't${DateTime.now().millisecondsSinceEpoch}',
@@ -196,6 +257,7 @@ class AppState extends ChangeNotifier {
 
     transactions.insert(0, newTx);
     clearCart();
+    recalculatePayroll();
     notifyListeners();
     return newTx;
   }
@@ -223,7 +285,6 @@ class AppState extends ChangeNotifier {
         dispatch.notes = 'Verified delivery received intact.';
       }
 
-      // Update inventory total stock
       final itemId = dispatch.itemPayload['item_id'];
       if (itemId != null) {
         final invIndex = inventory.indexWhere((i) => i.itemId == itemId);
@@ -232,6 +293,7 @@ class AppState extends ChangeNotifier {
         }
       }
 
+      recalculatePayroll();
       notifyListeners();
     }
   }

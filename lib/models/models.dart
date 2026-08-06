@@ -27,13 +27,16 @@ class Branch {
       };
 }
 
-// User Model
+// User Model (Expanded for HR & Payroll)
 class UserModel {
   final String userId;
   final String branchId;
   final String fullName;
   final String role; // ceo, storekeeper, cashier
   final String pinCode;
+  final double baseSalary;
+  final double commissionRate;
+  final String mpesaPhoneNumber;
 
   UserModel({
     required this.userId,
@@ -41,6 +44,9 @@ class UserModel {
     required this.fullName,
     required this.role,
     required this.pinCode,
+    this.baseSalary = 0.0,
+    this.commissionRate = 0.0,
+    this.mpesaPhoneNumber = '+254700000000',
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
@@ -50,6 +56,9 @@ class UserModel {
       fullName: json['full_name'] ?? 'User',
       role: json['role'] ?? 'cashier',
       pinCode: json['pin_code'] ?? '',
+      baseSalary: (json['base_salary'] is num) ? (json['base_salary'] as num).toDouble() : 0.0,
+      commissionRate: (json['commission_rate'] is num) ? (json['commission_rate'] as num).toDouble() : 0.0,
+      mpesaPhoneNumber: json['mpesa_phone_number'] ?? '+254700000000',
     );
   }
 
@@ -59,6 +68,9 @@ class UserModel {
         'full_name': fullName,
         'role': role,
         'pin_code': pinCode,
+        'base_salary': baseSalary,
+        'commission_rate': commissionRate,
+        'mpesa_phone_number': mpesaPhoneNumber,
       };
 }
 
@@ -173,7 +185,7 @@ class LogisticsDispatch {
   bool varianceAlert;
   final int expectedQty;
   int receivedQty;
-  final String? notes;
+  String? notes;
 
   LogisticsDispatch({
     required this.dispatchId,
@@ -215,5 +227,52 @@ class LogisticsDispatch {
         'expected_qty': expectedQty,
         'received_qty': receivedQty,
         'notes': notes,
+      };
+}
+
+// Payroll Record Model (HR Module replacing Sage)
+class PayrollRecord {
+  final String payrollId;
+  final String userId;
+  final String monthYear;
+  final double basePay;
+  double earnedCommissions;
+  double varianceDeductions;
+  double netPay;
+  String status; // pending, paid
+
+  PayrollRecord({
+    required this.payrollId,
+    required this.userId,
+    required this.monthYear,
+    required this.basePay,
+    required this.earnedCommissions,
+    required this.varianceDeductions,
+    required this.netPay,
+    required this.status,
+  });
+
+  factory PayrollRecord.fromJson(Map<String, dynamic> json) {
+    return PayrollRecord(
+      payrollId: json['payroll_id'] ?? '',
+      userId: json['user_id'] ?? '',
+      monthYear: json['month_year'] ?? 'August 2026',
+      basePay: (json['base_pay'] is num) ? (json['base_pay'] as num).toDouble() : 0.0,
+      earnedCommissions: (json['earned_commissions'] is num) ? (json['earned_commissions'] as num).toDouble() : 0.0,
+      varianceDeductions: (json['variance_deductions'] is num) ? (json['variance_deductions'] as num).toDouble() : 0.0,
+      netPay: (json['net_pay'] is num) ? (json['net_pay'] as num).toDouble() : 0.0,
+      status: json['status'] ?? 'pending',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'payroll_id': payrollId,
+        'user_id': userId,
+        'month_year': monthYear,
+        'base_pay': basePay,
+        'earned_commissions': earnedCommissions,
+        'variance_deductions': varianceDeductions,
+        'net_pay': netPay,
+        'status': status,
       };
 }

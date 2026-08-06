@@ -9,7 +9,6 @@ class SupabaseService {
   bool isConnected = false;
   SupabaseClient? _client;
 
-  // Initialize Supabase with custom URL and anon key, fallback gracefully if invalid
   Future<void> initialize({String? url, String? anonKey}) async {
     try {
       if (url != null && anonKey != null && url.isNotEmpty && anonKey.isNotEmpty) {
@@ -50,6 +49,9 @@ class SupabaseService {
           fullName: 'Dr. Vance Vastage',
           role: 'ceo',
           pinCode: '1111',
+          baseSalary: 250000.00,
+          commissionRate: 0.0500,
+          mpesaPhoneNumber: '+254711000111',
         ),
         UserModel(
           userId: 'u2222222-2222-2222-2222-222222222222',
@@ -57,6 +59,9 @@ class SupabaseService {
           fullName: 'Sarah Jenkins (Nairobi Cashier)',
           role: 'cashier',
           pinCode: '2222',
+          baseSalary: 65000.00,
+          commissionRate: 0.0250,
+          mpesaPhoneNumber: '+254722998877',
         ),
         UserModel(
           userId: 'u3333333-3333-3333-3333-333333333333',
@@ -64,6 +69,19 @@ class SupabaseService {
           fullName: 'David Omondi (Storekeeper)',
           role: 'storekeeper',
           pinCode: '3333',
+          baseSalary: 55000.00,
+          commissionRate: 0.0100,
+          mpesaPhoneNumber: '+254733445566',
+        ),
+        UserModel(
+          userId: 'u4444444-4444-4444-4444-444444444444',
+          branchId: 'b2222222-2222-2222-2222-222222222222',
+          fullName: 'Amina Hassan (Mombasa Cashier)',
+          role: 'cashier',
+          pinCode: '4444',
+          baseSalary: 60000.00,
+          commissionRate: 0.0200,
+          mpesaPhoneNumber: '+254700112233',
         ),
       ];
 
@@ -110,20 +128,6 @@ class SupabaseService {
           unitPrice: 2400.00,
           category: 'Diabetes Care',
         ),
-        InventoryItem(
-          itemId: 'i7777777-7777-7777-7777-777777777777',
-          name: 'Omeprazole 20mg (Box 100s)',
-          totalStock: 5000,
-          unitPrice: 350.00,
-          category: 'Gastrointestinal',
-        ),
-        InventoryItem(
-          itemId: 'i8888888-8888-8888-8888-888888888888',
-          name: 'Azithromycin 500mg (Pack 3s)',
-          totalStock: 3500,
-          unitPrice: 320.00,
-          category: 'Antibiotics',
-        ),
       ];
 
   List<PharmacyTransaction> get mockTransactions => [
@@ -154,15 +158,6 @@ class SupabaseService {
           status: 'COMPLETED',
           timestamp: DateTime.now().subtract(const Duration(hours: 1)),
         ),
-        PharmacyTransaction(
-          transactionId: 't4444444-4444-4444-4444-444444444444',
-          branchId: 'b3333333-3333-3333-3333-333333333333',
-          cashierId: null,
-          amount: 64200.00,
-          mpesaReceipt: 'QFH33910W2',
-          status: 'SETTLED',
-          timestamp: DateTime.now().subtract(const Duration(hours: 2)),
-        ),
       ];
 
   List<LogisticsDispatch> get mockLogistics => [
@@ -181,39 +176,41 @@ class SupabaseService {
           receivedQty: 100,
           notes: 'RED FLAG: Delivery short by 50 packs. Missing value KES 45,000.',
         ),
-        LogisticsDispatch(
-          dispatchId: 'd2222222-2222-2222-2222-222222222222',
-          driverName: 'Peter Otieno (Lorry KDB 114C)',
-          branchDestination: 'b2222222-2222-2222-2222-222222222222',
-          itemPayload: {
-            'item_id': 'i2222222-2222-2222-2222-222222222222',
-            'item_name': 'Amoxicillin 500mg (Box 100s)',
-            'unit_price': 450.00
-          },
-          status: 'in-transit',
-          varianceAlert: false,
-          expectedQty: 500,
-          receivedQty: 500,
-          notes: 'En-route to Mombasa Nyali Hub.',
+      ];
+
+  List<PayrollRecord> get mockPayrollRecords => [
+        PayrollRecord(
+          payrollId: 'p1111111-1111-1111-1111-111111111111',
+          userId: 'u2222222-2222-2222-2222-222222222222',
+          monthYear: 'August 2026',
+          basePay: 65000.00,
+          earnedCommissions: 4331.25,
+          varianceDeductions: 0.00,
+          netPay: 69331.25,
+          status: 'pending',
         ),
-        LogisticsDispatch(
-          dispatchId: 'd3333333-3333-3333-3333-333333333333',
-          driverName: 'Wycliffe Kiprop (Lorry KDC 771E)',
-          branchDestination: 'b3333333-3333-3333-3333-333333333333',
-          itemPayload: {
-            'item_id': 'i3333333-3333-3333-3333-333333333333',
-            'item_name': 'Paracetamol Extra 500mg',
-            'unit_price': 180.00
-          },
-          status: 'received',
-          varianceAlert: false,
-          expectedQty: 1000,
-          receivedQty: 1000,
-          notes: 'Verified & received full batch in Kisumu.',
+        PayrollRecord(
+          payrollId: 'p2222222-2222-2222-2222-222222222222',
+          userId: 'u3333333-3333-3333-3333-333333333333',
+          monthYear: 'August 2026',
+          basePay: 55000.00,
+          earnedCommissions: 1200.00,
+          varianceDeductions: 45000.00,
+          netPay: 11200.00,
+          status: 'pending',
+        ),
+        PayrollRecord(
+          payrollId: 'p3333333-3333-3333-3333-333333333333',
+          userId: 'u4444444-4444-4444-4444-444444444444',
+          monthYear: 'August 2026',
+          basePay: 60000.00,
+          earnedCommissions: 1870.00,
+          varianceDeductions: 0.00,
+          netPay: 61870.00,
+          status: 'pending',
         ),
       ];
 
-  // PIN Authentication
   Future<UserModel?> authenticateUserByPin(String pin) async {
     if (isConnected && _client != null) {
       try {
@@ -227,7 +224,6 @@ class SupabaseService {
         }
       } catch (_) {}
     }
-    // Fallback to local mock users
     try {
       return mockUsers.firstWhere((u) => u.pinCode == pin);
     } catch (_) {
